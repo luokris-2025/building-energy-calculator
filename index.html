@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>建筑能耗速算+改造ROI工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .card { border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+        .input-group { margin-bottom: 1.2rem; }
+        .result-card { margin-top: 2rem; padding: 1.5rem; display: none; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .btn-loading { background-color: #93c5fd !important; cursor: not-allowed; }
+        .input-error { border-color: #ef4444 !important; }
+        .impact-positive { color: #ef4444; font-weight: 600; } /* 额外耗能（红色） */
+        .impact-negative { color: #10b981; font-weight: 600; } /* 节能（绿色） */
+        .impact-neutral { color: #6b7280; font-weight: 600; } /* 无影响（灰色） */
+    </style>
+</head>
+<body class="bg-gray-50 font-sans p-4 md:p-8">
+    <div class="max-w-3xl mx-auto">
+        <h1 class="text-2xl md:text-3xl font-bold text-gray-800 mb-6 text-center">物业建筑能耗速算&改造ROI工具</h1>
+        
+        <!-- 输入表单 -->
+        <div class="card bg-white p-5 md:p-6">
+            <div class="input-group">
+                <label class="block text-gray-700 font-medium mb-2" for="city">所在城市</label>
+                <select id="city" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="hot">南方炎热地区（广州/深圳/上海）</option>
+                    <option value="cold">北方寒冷地区（北京/天津/沈阳）</option>
+                    <option value="temperate">温带地区（杭州/武汉/成都）</option>
+                </select>
+            </div>
+
+            <div class="input-group">
+                <label class="block text-gray-700 font-medium mb-2" for="orientation">建筑主朝向</label>
+                <select id="orientation" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="east">东向（上午日照强）</option>
+                    <option value="west">西向（下午日照强，制冷能耗高）</option>
+                    <option value="south">南向（日照充足，制热节能）</option>
+                    <option value="north">北向（日照最少，制热能耗高）</option>
+                    <option value="mixed">混合朝向（无明显主朝向）</option>
+                </select>
+            </div>
+
+            <div class="input-group">
+                <label class="block text-gray-700 font-medium mb-2" for="type">建筑业态</label>
+                <select id="type" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="office">办公建筑</option>
+                    <option value="commercial">商业综合体</option>
+                    <option value="residence">住宅（公共区域）</option>
+                </select>
+            </div>
+
+            <div class="input-group">
+                <label class="block text-gray-700 font-medium mb-2" for="area">建筑面积（㎡）</label>
+                <input type="number" id="area" min="100" placeholder="例如：5000" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <p id="area-error" class="text-red-500 text-sm mt-1 hidden">请输入100以上的有效数字</p>
+            </div>
+
+            <div class="input-group">
+                <label class="block text-gray-700 font-medium mb-2" for="enclosure">围护结构类型</label>
+                <select id="enclosure" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="poor">老旧型（无保温/单层玻璃）</option>
+                    <option value="normal">普通型（简单保温/双层玻璃）</option>
+                    <option value="good">节能型（外墙保温/Low-E玻璃）</option>
+                </select>
+            </div>
+
+            <div class="input-group">
+                <label class="block text-gray-700 font-medium mb-2" for="equipment">空调/照明设备年限</label>
+                <select id="equipment" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="old">8年以上（高能耗机型）</option>
+                    <option value="middle">3-8年（普通能耗机型）</option>
+                    <option value="new">3年以内（节能机型）</option>
+                </select>
+            </div>
+
+            <div class="input-group">
+                <label class="block text-gray-700 font-medium mb-2" for="electricity">近3个月总电费（元）</label>
+                <input type="number" id="electricity" min="1000" placeholder="例如：30000" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <p id="electricity-error" class="text-red-500 text-sm mt-1 hidden">请输入1000以上的有效数字</p>
+            </div>
+
+            <button id="calculate" class="w-full bg-blue-600 text-white py-3 rounded-lg font-medium hover:bg-blue-700 transition-colors mt-4">立即计算</button>
+        </div>
+
+        <!-- 输出结果 -->
+        <div id="result" class="result-card bg-white">
+            <div class="flex border-b border-gray-200 mb-4">
+                <button class="tab-btn active px-4 py-2 font-medium text-blue-600 border-b-2 border-blue-600" data-tab="impact">能耗影响量化</button>
+                <button class="tab-btn px-4 py-2 font-medium text-gray-500 hover:text-blue-600" data-tab="roi">改造ROI测算</button>
+            </div>
+
+            <div id="impact" class="tab-content active">
+                <div class="mb-6">
+                    <h3 class="text-xl font-semibold text-gray-800 mb-4">各因素对能耗的具体影响（制冷+制热综合）</h3>
+                    <div class="grid md:grid-cols-2 gap-4">
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-gray-700">所在城市（气候）</p>
+                            <p id="impact-city" class="text-lg">--</p>
+                        </div>
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-gray-700">建筑主朝向</p>
+                            <p id="impact-orientation" class="text-lg">--</p>
+                        </div>
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-gray-700">围护结构类型</p>
+                            <p id="impact-enclosure" class="text-lg">--</p>
+                        </div>
+                        <div class="bg-gray-50 p-4 rounded-lg">
+                            <p class="text-gray-700">设备年限（能耗水平）</p>
+                            <p id="impact-equipment" class="text-lg">--</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-6">
+                    <h3 class="text-xl font-semibold text-gray-800 mb-2">综合能耗结论</h3>
+                    <p id="total-impact" class="text-xl font-bold mb-4">--</p>
+                    <div class="bg-blue-50 p-4 rounded-lg">
+                        <h4 class="font-semibold text-gray-800 mb-2">核心发现（仅供初步参考）</h4>
+                        <p id="impact-conclusion" class="text-gray-700">--</p>
+                    </div>
+                </div>
+
+                <div class="h-64 mb-4">
+                    <canvas id="impact-chart"></canvas>
+                </div>
+            </div>
+
+            <div id="roi" class="tab-content">
+                <h3 class="text-xl font-semibold text-gray-800 mb-4">针对性改造方案（按优先级排序，仅供参考）</h3>
+                
+                <div id="plan-equipment" class="bg-gray-50 p-4 rounded-lg mb-4">
+                    <div class="flex items-center mb-2">
+                        <span class="bg-red-100 text-red-800 text-xs font-medium px-2.5 py-0.5 rounded mr-2">优先级1</span>
+                        <h4 class="font-semibold text-gray-800">方案1：空调/照明设备节能替换</h4>
+                    </div>
+                    <p class="mb-1">改造原因：<span id="plan-equipment-reason" class="font-medium">--</span></p>
+                    <p class="mb-1">投资金额：<span id="plan-equipment-invest" class="font-bold">--</span> 元（按<span id="plan-equipment-cost" class="font-medium">--</span>元/㎡计算）</p>
+                    <p class="mb-1">年节能收益：<span id="plan-equipment-benefit" class="font-bold text-green-600">--</span> 元</p>
+                    <p class="mb-1">投资回收期：<span id="plan-equipment-period" class="font-bold">--</span> 年</p>
+                    <p class="text-sm text-gray-500">改造内容：更换为一级能效空调机组（制冷+制热双高效）+LED节能灯具，搭配智能控制系统（数据仅供参考）</p>
+                </div>
+
+                <div id="plan-enclosure" class="bg-gray-50 p-4 rounded-lg mb-4">
+                    <div class="flex items-center mb-2">
+                        <span class="bg-yellow-100 text-yellow-800 text-xs font-medium px-2.5 py-0.5 rounded mr-2">优先级2</span>
+                        <h4 class="font-semibold text-gray-800">方案2：围护结构节能优化</h4>
+                    </div>
+                    <p class="mb-1">改造原因：<span id="plan-enclosure-reason" class="font-medium">--</span></p>
+                    <p class="mb-1">投资金额：<span id="plan-enclosure-invest" class="font-bold">--</span> 元（按<span id="plan-enclosure-cost" class="font-medium">--</span>元/㎡计算）</p>
+                    <p class="mb-1">年节能收益：<span id="plan-enclosure-benefit" class="font-bold text-green-600">--</span> 元</p>
+                    <p class="mb-1">投资回收期：<span id="plan-enclosure-period" class="font-bold">--</span> 年</p>
+                    <p class="text-sm text-gray-500">改造内容：外墙保温层加装+Low-E中空玻璃更换+门窗密封优化（同时降低制冷/制热能耗，数据仅供参考）</p>
+                </div>
+
+                <div id="plan-orientation" class="bg-gray-50 p-4 rounded-lg mb-4">
+                    <div class="flex items-center mb-2">
+                        <span class="bg-blue-100 text-blue-800 text-xs font-medium px-2.5 py-0.5 rounded mr-2">优先级3</span>
+                        <h4 class="font-semibold text-gray-800">方案3：朝向适配节能改造</h4>
+                    </div>
+                    <p class="mb-1">改造原因：<span id="plan-orientation-reason" class="font-medium">--</span></p>
+                    <p class="mb-1">投资金额：<span id="plan-orientation-invest" class="font-bold">--</span> 元（按<span id="plan-orientation-cost" class="font-medium">--</span>元/㎡计算）</p>
+                    <p class="mb-1">年节能收益：<span id="plan-orientation-benefit" class="font-bold text-green-600">--</span> 元</p>
+                    <p class="mb-1">投资回收期：<span id="plan-orientation-period" class="font-bold">--</span> 年</p>
+                    <p class="text-sm text-gray-500">改造内容：东/西向加装外遮阳（降制冷）+南向优化采光（升制热）+屋面隔热层（双向节能）（数据仅供参考）</p>
+                </div>
+
+                <div class="bg-green-50 p-4 rounded-lg">
+                    <h4 class="font-semibold text-gray-800 mb-2">ROI总结（仅供初步参考）</h4>
+                    <p id="roi-conclusion" class="text-gray-700">--</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 核心数据：优化后同时考虑制冷+制热能耗
+        const config = {
+            // 基础能耗（不同城市+业态，已包含制冷+制热综合值）
+            baseEnergy: {
+                hot: { office: 110, commercial: 160, residence: 45 },    // 南方：制冷70%+制热30%
+                cold: { office: 130, commercial: 190, residence: 70 },    // 北方：制冷30%+制热70%
+                temperate: { office: 100, commercial: 140, residence: 40 } // 温带：制冷50%+制热50%
+            },
+            // 各因素对能耗的影响值（+为额外耗能，-为节能）
+            // 核心优化：按地区权重调整朝向/围护的影响，同时覆盖制冷+制热
+            impact: {
+                city: {
+                    hot: 25,    // 南方炎热：制冷主导，额外+25kWh
+                    cold: 45,   // 北方寒冷：制热主导，额外+45kWh
+                    temperate: 5 // 温带：冷暖均衡，额外+5kWh
+                },
+                orientation: {
+                    // 南方（hot）：制冷为主，北向制冷节能但制热耗能，综合影响调整
+                    hot: { east: 12, west: 22, south: 8, north: 3, mixed: 6 },
+                    // 北方（cold）：制热为主，南向制热节能显著，北向制热耗能突出
+                    cold: { east: 10, west: 15, south: -15, north: 20, mixed: 5 },
+                    // 温带（temperate）：冷暖均衡，南向综合最优，北向综合最差
+                    temperate: { east: 8, west: 18, south: -8, north: 12, mixed: 4 }
+                },
+                enclosure: {
+                    // 围护结构同时影响制冷+制热，北方制热需求高，影响更显著
+                    hot: { poor: 30, normal: 0, good: -18 },
+                    cold: { poor: 40, normal: 0, good: -25 },
+                    temperate: { poor: 35, normal: 0, good: -22 }
+                },
+                equipment: {
+                    // 设备同时影响制冷+制热效率，统一影响规则（与地区无关）
+                    old: 45,    // 8年以上：高能耗（制冷+制热均差）
+                    middle: 20, // 3-8年：普通能耗
+                    new: -15    // 3年以内：节能机型（制冷+制热双高效）
+                }
+            },
+            // 改造方案参数（对应影响因素，同时优化制冷+制热）
+            renovation: {
+                equipment: { cost: 90, saveRate: 0.40 }, // 设备替换：90元/㎡，节能率40%（双高效）
+                enclosure: { cost: 140, saveRate: 0.32 },// 围护优化：140元/㎡，节能率32%（双向保温）
+                orientation: { cost: 40, saveRate: 0.25 }// 朝向适配：40元/㎡，节能率25%（双向适配）
+            },
+            electricityPrice: 0.85 // 平均电价：0.85元/kWh（商业/公共区域）
+        };
+
+        // 全局变量：存储图表实例
+        let impactChart = null;
+
+        // 输入验证函数
+        function validateInput() {
+            const area = parseFloat(document.getElementById('area').value);
+            const electricity = parseFloat(document.getElementById('electricity').value);
+            let isValid = true;
+
+            if (isNaN(area) || area < 100) {
+                document.getElementById('area').classList.add('input-error');
+                document.getElementById('area-error').classList.remove('hidden');
+                isValid = false;
+            } else {
+                document.getElementById('area').classList.remove('input-error');
+                document.getElementById('area-error').classList.add('hidden');
+            }
+
+            if (isNaN(electricity) || electricity < 1000) {
+                document.getElementById('electricity').classList.add('input-error');
+                document.getElementById('electricity-error').classList.remove('hidden');
+                isValid = false;
+            } else {
+                document.getElementById('electricity').classList.remove('input-error');
+                document.getElementById('electricity-error').classList.add('hidden');
+            }
+
+            return isValid;
+        }
+
+        // 销毁已有图表
+        function destroyChart() {
+            if (impactChart) {
+                impactChart.destroy();
+                impactChart = null;
+            }
+        }
+
+        // 计算核心逻辑（优化后：制冷+制热双维度，地区权重适配）
+        function calculate() {
+            const btn = document.getElementById('calculate');
+            btn.textContent = '计算中...';
+            btn.classList.add('btn-loading');
+            btn.disabled = true;
+
+            setTimeout(() => {
+                // 获取输入值
+                const city = document.getElementById('city').value;
+                const orientation = document.getElementById('orientation').value;
+                const type = document.getElementById('type').value;
+                const area = parseFloat(document.getElementById('area').value);
+                const enclosure = document.getElementById('enclosure').value;
+                const equipment = document.getElementById('equipment').value;
+                const electricity3m = parseFloat(document.getElementById('electricity').value);
+
+                // 1. 基础能耗计算（已包含制冷+制热）
+                const baseEnergy = config.baseEnergy[city][type];
+                const annualElectricity = electricity3m * 4;
+                const actualUnitEnergy = (annualElectricity / config.electricityPrice) / area;
+
+                // 2. 各因素影响量化（核心优化：按地区权重计算）
+                const impactCity = config.impact.city[city];
+                const impactOrientation = config.impact.orientation[city][orientation]; // 按地区取朝向影响
+                const impactEnclosure = config.impact.enclosure[city][enclosure]; // 按地区取围护影响
+                const impactEquipment = config.impact.equipment[equipment];
+                const totalImpact = impactCity + impactOrientation + impactEnclosure + impactEquipment;
+                const theoreticalUnitEnergy = baseEnergy + totalImpact;
+
+                // 3. 影响因素文本格式化（补充制冷/制热说明）
+                const formatImpact = (name, value, note = '') => {
+                    if (value > 0) return `${name}：<span class="impact-positive">+${value} kWh/㎡·年</span>（额外耗能${note}）`;
+                    if (value < 0) return `${name}：<span class="impact-negative">${value} kWh/㎡·年</span>（节能${note}）`;
+                    return `${name}：<span class="impact-neutral">±0 kWh/㎡·年</span>（无影响${note}）`;
+                };
+
+                // 辅助文本：根据地区和朝向生成说明
+                const getOrientationNote = () => {
+                    if (city === 'hot') {
+                        return orientation === 'north' ? '（制冷节能抵消部分制热耗能）' : 
+                               orientation === 'south' ? '（制热节能但制冷略增）' : '';
+                    } else if (city === 'cold') {
+                        return orientation === 'south' ? '（制热显著节能，抵消制冷耗能）' : 
+                               orientation === 'north' ? '（制热严重耗能，制冷略节能）' : '';
+                    } else {
+                        return orientation === 'south' ? '（制冷+制热综合最优）' : 
+                               orientation === 'north' ? '（制冷+制热综合最差）' : '';
+                    }
+                };
+
+                const getEnclosureNote = () => {
+                    return city === 'cold' ? '（制热保温影响更显著）' : 
+                           city === 'hot' ? '（制冷隔热影响更显著）' : '（冷暖保温均衡）';
+                };
+
+                // 文本格式化辅助
+                const cityName = city === 'hot' ? '南方炎热地区' : city === 'cold' ? '北方寒冷地区' : '温带地区';
+                const orientationName = {
+                    east: '东向', west: '西向', south: '南向', north: '北向', mixed: '混合朝向'
+                }[orientation];
+                const enclosureName = {
+                    poor: '老旧型（无保温/单层玻璃）',
+                    normal: '普通型（简单保温/双层玻璃）',
+                    good: '节能型（外墙保温/Low-E玻璃）'
+                }[enclosure];
+                const equipmentName = {
+                    old: '8年以上（高能耗机型）',
+                    middle: '3-8年（普通能耗机型）',
+                    new: '3年以内（节能机型）'
+                }[equipment];
+
+                // 4. 综合能耗结论（优化后：体现制冷+制热平衡）
+                let totalImpactText, impactConclusion;
+                if (totalImpact > 55) {
+                    totalImpactText = `<span class="impact-positive">总影响：+${totalImpact.toFixed(0)} kWh/㎡·年</span>（高耗能状态）`;
+                    impactConclusion = `本建筑理论单位面积能耗为${theoreticalUnitEnergy.toFixed(0)}kWh/㎡·年（含制冷+制热），实际能耗为${actualUnitEnergy.toFixed(0)}kWh/㎡·年，主要受${cityName}气候（+${impactCity}kWh）、${orientationName}（${impactOrientation > 0 ? '+' : ''}${impactOrientation}kWh${getOrientationNote().replace('（', '，')}）、${enclosureName}（${impactEnclosure > 0 ? '+' : ''}${impactEnclosure}kWh${getEnclosureNote().replace('（', '，')}）和${equipmentName}（${impactEquipment > 0 ? '+' : ''}${impactEquipment}kWh）共同影响，额外耗能显著。建议优先针对影响最大的因素（${Math.max(impactCity, impactOrientation, impactEnclosure, impactEquipment) === impactEquipment ? '设备老旧' : Math.max(impactCity, impactOrientation, impactEnclosure, impactEquipment) === impactEnclosure ? '围护结构' : '建筑朝向'}）启动改造评估，同时优化制冷+制热效率，为能耗优化提供参考。`;
+                } else if (totalImpact < -15) {
+                    totalImpactText = `<span class="impact-negative">总影响：${totalImpact.toFixed(0)} kWh/㎡·年</span>（低能耗状态）`;
+                    impactConclusion = `本建筑理论单位面积能耗为${theoreticalUnitEnergy.toFixed(0)}kWh/㎡·年（含制冷+制热），实际能耗为${actualUnitEnergy.toFixed(0)}kWh/㎡·年，得益于${enclosureName}（${impactEnclosure}kWh${getEnclosureNote().replace('（', '，')}）、${orientationName}（${impactOrientation}kWh${getOrientationNote().replace('（', '，')}）和${equipmentName}（${impactEquipment}kWh）的综合节能贡献，制冷+制热平衡优化，能耗水平优于同类建筑。建议维持现有节能措施，重点关注设备运维和季节性能耗调节，进一步巩固节能效果（数据仅供参考）。`;
+                } else {
+                    totalImpactText = `<span class="impact-neutral">总影响：±${Math.abs(totalImpact).toFixed(0)} kWh/㎡·年</span>（中等能耗状态）`;
+                    impactConclusion = `本建筑理论单位面积能耗为${theoreticalUnitEnergy.toFixed(0)}kWh/㎡·年（含制冷+制热），实际能耗为${actualUnitEnergy.toFixed(0)}kWh/㎡·年，各因素影响相对均衡（${cityName}气候+${impactCity}kWh、${orientationName}${impactOrientation > 0 ? '+' : ''}${impactOrientation}kWh${getOrientationNote().replace('（', '，')}等）。建议针对影响为正的因素（如${impactEquipment > 0 ? '设备' : impactEnclosure > 0 ? '围护结构' : '建筑朝向'}）进行针对性改造评估，通过双向优化制冷+制热效率，小幅投入即可实现能耗降低（数据仅供参考）。`;
+                }
+
+                // 5. 改造ROI测算（优化后：改造方案同时覆盖制冷+制热）
+                // 方案1：设备节能替换（双高效机型，同时优化制冷+制热）
+                const eqInvest = area * config.renovation.equipment.cost;
+                const eqEnergySave = impactEquipment > 0 ? (impactEquipment * area * config.renovation.equipment.saveRate) : 0;
+                const eqBenefit = eqEnergySave * config.electricityPrice;
+                const eqPeriod = eqBenefit > 0 ? (eqInvest / eqBenefit).toFixed(1) : '无';
+                const eqReason = impactEquipment > 0 ? `${equipmentName}导致制冷+制热双高能耗，额外耗能${impactEquipment}kWh/㎡·年，双高效替换节能空间显著` : '当前设备已为制冷+制热双高效机型，无改造必要';
+
+                // 方案2：围护结构优化（双向保温，同时降低制冷+制热能耗）
+                const enInvest = area * config.renovation.enclosure.cost;
+                const enEnergySave = impactEnclosure > 0 ? (impactEnclosure * area * config.renovation.enclosure.saveRate) : 0;
+                const enBenefit = enEnergySave * config.electricityPrice;
+                const enPeriod = enBenefit > 0 ? (enInvest / enBenefit).toFixed(1) : '无';
+                const enReason = impactEnclosure > 0 ? `${enclosureName}导致${city === 'cold' ? '制热保温不足' : city === 'hot' ? '制冷隔热不足' : '冷暖保温不足'}，额外耗能${impactEnclosure}kWh/㎡·年，双向保温优化需求迫切` : '当前围护结构已实现双向保温，无需改造';
+
+                // 方案3：朝向适配改造（双向适配，制冷+制热兼顾）
+                const orInvest = area * config.renovation.orientation.cost;
+                const orEnergySave = impactOrientation > 0 ? (impactOrientation * area * config.renovation.orientation.saveRate) : 0;
+                const orBenefit = orEnergySave * config.electricityPrice;
+                const orPeriod = orBenefit > 0 ? (orInvest / orBenefit).toFixed(1) : '无';
+                const orReason = impactOrientation > 0 ? `${orientationName}在${cityName}下${city === 'cold' ? '制热耗能过高' : city === 'hot' ? '制冷耗能过高' : '冷暖综合耗能过高'}，额外耗能${impactOrientation}kWh/㎡·年，双向适配改造可平衡能耗` : '当前朝向已实现冷暖综合优化，改造优先级低';
+
+                // 6. ROI总结（优化后：强调双向节能效果）
+                const plans = [
+                    { name: '设备替换', benefit: eqBenefit, period: eqPeriod, invest: eqInvest, energySave: eqEnergySave },
+                    { name: '围护优化', benefit: enBenefit, period: enPeriod, invest: enInvest, energySave: enEnergySave },
+                    { name: '朝向适配', benefit: orBenefit, period: orPeriod, invest: orInvest, energySave: orEnergySave }
+                ].filter(plan => plan.benefit > 0).sort((a, b) => b.benefit - a.benefit);
+
+                let roiConclusion;
+                if (plans.length === 0) {
+                    roiConclusion = '本建筑各因素均无显著额外耗能，制冷+制热效率已实现较好平衡，当前能耗水平处于较优状态。建议无需大规模改造，重点关注设备定期保养、季节性能耗调节和能耗监测，维持现有节能效果即可（数据仅供参考）。';
+                } else if (plans.length === 1) {
+                    roiConclusion = `推荐优先评估${plans[0].name}方案（年收益约${plans[0].benefit.toFixed(0).toLocaleString()}元，预估回收期${plans[0].period}年），该方案是当前较具性价比的改造选择，改造后可同时优化制冷+制热效率，显著降低${plans[0].name === '设备替换' ? '设备' : plans[0].name === '围护优化' ? '围护结构' : '建筑朝向'}导致的额外能耗，预计年节电${plans[0].energySave.toFixed(0)}kWh。以上数据为理论测算，实际需结合项目具体气候适应性和用能特点调整。`;
+                } else {
+                    const totalInvest = plans[0].invest + plans[1].invest;
+                    const totalBenefit = plans[0].benefit + plans[1].benefit;
+                    const totalPeriod = (totalInvest / totalBenefit).toFixed(1);
+                    roiConclusion = `推荐按优先级评估组合改造：1. ${plans[0].name}方案（年收益约${plans[0].benefit.toFixed(0).toLocaleString()}元，预估回收期${plans[0].period}年）；2. ${plans[1].name}方案（年收益约${plans[1].benefit.toFixed(0).toLocaleString()}元，预估回收期${plans[1].period}年）。组合改造可实现制冷+制热双维度节能，总投资约${totalInvest.toLocaleString()}元，年综合收益约${totalBenefit.toFixed(0).toLocaleString()}元，综合回收期约${totalPeriod}年，性价比相对更优。以上数据为理论测算，实际需结合项目具体气候适应性和用能特点调整。`;
+                }
+
+                // 7. 渲染能耗影响量化结果
+                document.getElementById('impact-city').innerHTML = formatImpact(cityName, impactCity, city === 'hot' ? '（制冷主导）' : city === 'cold' ? '（制热主导）' : '（冷暖均衡）');
+                document.getElementById('impact-orientation').innerHTML = formatImpact(orientationName, impactOrientation, getOrientationNote());
+                document.getElementById('impact-enclosure').innerHTML = formatImpact(enclosureName, impactEnclosure, getEnclosureNote());
+                document.getElementById('impact-equipment').innerHTML = formatImpact(equipmentName, impactEquipment, '（制冷+制热双影响）');
+                document.getElementById('total-impact').innerHTML = totalImpactText;
+                document.getElementById('impact-conclusion').textContent = impactConclusion;
+
+                // 8. 渲染改造ROI结果
+                document.getElementById('plan-equipment-reason').textContent = eqReason;
+                document.getElementById('plan-equipment-cost').textContent = config.renovation.equipment.cost;
+                document.getElementById('plan-equipment-invest').textContent = eqInvest.toLocaleString();
+                document.getElementById('plan-equipment-benefit').textContent = eqBenefit > 0 ? eqBenefit.toFixed(0).toLocaleString() : '0';
+                document.getElementById('plan-equipment-period').textContent = eqPeriod;
+
+                document.getElementById('plan-enclosure-reason').textContent = enReason;
+                document.getElementById('plan-enclosure-cost').textContent = config.renovation.enclosure.cost;
+                document.getElementById('plan-enclosure-invest').textContent = enInvest.toLocaleString();
+                document.getElementById('plan-enclosure-benefit').textContent = enBenefit > 0 ? enBenefit.toFixed(0).toLocaleString() : '0';
+                document.getElementById('plan-enclosure-period').textContent = enPeriod;
+
+                document.getElementById('plan-orientation-reason').textContent = orReason;
+                document.getElementById('plan-orientation-cost').textContent = config.renovation.orientation.cost;
+                document.getElementById('plan-orientation-invest').textContent = orInvest.toLocaleString();
+                document.getElementById('plan-orientation-benefit').textContent = orBenefit > 0 ? orBenefit.toFixed(0).toLocaleString() : '0';
+                document.getElementById('plan-orientation-period').textContent = orPeriod;
+
+                document.getElementById('roi-conclusion').textContent = roiConclusion;
+
+                // 9. 渲染影响因素饼图（仅显示正影响）
+                destroyChart();
+                const positiveImpacts = [
+                    { name: '城市气候', value: Math.max(0, impactCity) },
+                    { name: '建筑朝向', value: Math.max(0, impactOrientation) },
+                    { name: '围护结构', value: Math.max(0, impactEnclosure) },
+                    { name: '设备能耗', value: Math.max(0, impactEquipment) }
+                ].filter(item => item.value > 0);
+
+                const ctx = document.getElementById('impact-chart').getContext('2d');
+                impactChart = new Chart(ctx, {
+                    type: 'pie',
+                    data: {
+                        labels: positiveImpacts.map(item => item.name),
+                        datasets: [{
+                            data: positiveImpacts.map(item => item.value),
+                            backgroundColor: ['#f87171', '#fb923c', '#facc15', '#ef4444'],
+                            borderWidth: 0
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            title: { 
+                                display: true, 
+                                text: positiveImpacts.length > 0 ? '额外耗能因素占比（制冷+制热综合，仅供参考）' : '无显著额外耗能因素', 
+                                font: { size: 16 } 
+                            },
+                            legend: { position: 'bottom' },
+                            tooltip: {
+                                callbacks: {
+                                    label: function(context) {
+                                        const label = context.label || '';
+                                        const value = context.raw || 0;
+                                        const total = positiveImpacts.reduce((sum, item) => sum + item.value, 0);
+                                        const percentage = total > 0 ? Math.round((value / total) * 100) : 0;
+                                        return `${label}：${value} kWh/㎡·年（${percentage}%）`;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+
+                // 显示结果卡片
+                document.getElementById('result').style.display = 'block';
+
+                // 恢复按钮状态
+                btn.textContent = '立即计算';
+                btn.classList.remove('btn-loading');
+                btn.disabled = false;
+            }, 800);
+        }
+
+        // 按钮点击事件
+        document.getElementById('calculate').addEventListener('click', function() {
+            if (!validateInput()) return;
+            calculate();
+        });
+
+        // Tab切换逻辑
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const tab = this.getAttribute('data-tab');
+                document.querySelectorAll('.tab-btn').forEach(b => {
+                    b.classList.remove('active', 'text-blue-600', 'border-b-2', 'border-blue-600');
+                    b.classList.add('text-gray-500');
+                });
+                this.classList.add('active', 'text-blue-600', 'border-b-2', 'border-blue-600');
+                this.classList.remove('text-gray-500');
+                document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+                document.getElementById(tab).classList.add('active');
+            });
+        });
+
+        // 输入变化时自动恢复按钮状态
+        const inputElements = document.querySelectorAll('input, select');
+        inputElements.forEach(element => {
+            element.addEventListener('input', function() {
+                const btn = document.getElementById('calculate');
+                btn.textContent = '立即计算';
+                btn.classList.remove('btn-loading');
+                btn.disabled = false;
+            });
+        });
+    </script>
+</body>
+</html>
